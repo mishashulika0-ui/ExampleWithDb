@@ -1,18 +1,25 @@
 using FluentValidation;
+using Microsoft.AspNetCore.Http; // Додано для IFormFile
 
 namespace p48_lessons_asp.Models.ProductRequestModels;
 
 public class CreateProductImageRequest
 {
-    public Guid ProductId {get;set;}
-    public IFormFile Image{get;set;}
+    public Guid ProductId { get; set; }
+    public IFormFile Image { get; set; } = null!;
 }
 
 public class CreateProductImageValidator : AbstractValidator<CreateProductImageRequest>
 {
     public CreateProductImageValidator()
     {
-        RuleFor(img => img.ProductId).NotEmpty().WithMessage("ProductId is required");
-        RuleFor(img=> img.Image.Length).LessThanOrEqualTo(5*1024*1024).WithMessage("File size must be less then or equal 5MB");
+        RuleFor(img => img.ProductId)
+            .NotEmpty().WithMessage("ProductId is required");
+
+        RuleFor(img => img.Image)
+            .NotNull().WithMessage("Image file is required")
+            .Must(img => img.Length > 0).WithMessage("Image file is empty")
+            .Must(img => img.Length <= 5 * 1024 * 1024).WithMessage("File size must be less than or equal 5MB")
+            .Must(img => img.ContentType.StartsWith("image/")).WithMessage("File must be an image");
     }
 }

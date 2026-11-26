@@ -10,6 +10,10 @@ using p48_lessons_asp.Models.ProductRequestModels;
 using p48_lessons_asp.Services.FluentValidation;
 using p48_lessons_asp.Services.Slug;
 using p48_lessons_asp.Services.StorageService;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 
 namespace p48_lessons_asp.Controllers
 {
@@ -39,102 +43,116 @@ namespace p48_lessons_asp.Controllers
         {
             try
             {
-                // Додано Include, щоб підтягнути картинки разом з продуктами
                 var products = await _dataContext.Products
+                    .Where(p => p.DeletedAt == null)
                     .Include(p => p.ProductImages)
                     .ToListAsync();
 
-                if(products == null || products.Count == 0)
+                if (products == null || products.Count == 0)
                 {
                     return new ObjectResult(
                         new ResponseModel<object>
                         {
                             StatusCode = 404,
                             Message = "Products not found",
-                        }
-                    )
+                        })
                     {
                         StatusCode = 404
                     };
                 }
+
+                var productDtos = _mapper.Map<List<ProductDto>>(products);
+
                 return new ObjectResult(
-                    new ResponseModel<List<Data.Entity.Product>>
+                    new ResponseModel<List<ProductDto>>
                     {
                         StatusCode = 200,
                         Message = "Ok",
-                        Data = products
-                    }
-                ){StatusCode = 200};
+                        Data = productDtos
+                    })
+                {
+                    StatusCode = 200
+                };
             }
             catch (OperationCanceledException ex)
             {
-                // TODO: Logger
                 Console.ForegroundColor = ConsoleColor.DarkRed;
-                System.Console.WriteLine($"[CRITICAL] Cannot create new product with reason: {ex.Message} | ${DateTime.Now} | ProductsController/CreateProduct");
+                Console.WriteLine($"[CRITICAL] Cannot get products with reason: {ex.Message} | {DateTime.Now} | ProductsController/GetProducts");
                 Console.ResetColor();
-                
 
                 return new ObjectResult(
-                   new ResponseModel<object>
-                   {
-                       StatusCode = StatusCodes.Status500InternalServerError,
-                       Message = "Cannot create product. See server logs",
-                   })
+                    new ResponseModel<object>
+                    {
+                        StatusCode = StatusCodes.Status500InternalServerError,
+                        Message = "Cannot get products. See server logs",
+                    })
                 {
-                    StatusCode = StatusCodes.Status400BadRequest
+                    StatusCode = StatusCodes.Status500InternalServerError
                 };
             }
         }
 
         [HttpPost]
         [Route("product-image")]
-        public async Task<IActionResult> CreateProductImage([FromForm]CreateProductImageRequest model)
+        public async Task<IActionResult> CreateProductImage([FromForm] CreateProductImageRequest model)
         {
             var validationResult = _imageValidator.GetErrors(model);
             if (validationResult != null)
             {
                 return new ObjectResult(validationResult) { StatusCode = 400 };
             }
-            var product = await _dataContext.Products.FirstOrDefaultAsync(p=>p.Id == model.ProductId);
-            if(product == null)
+
+            var product = await _dataContext.Products.FirstOrDefaultAsync(p => p.Id == model.ProductId);
+            if (product == null)
             {
                 return new ObjectResult(new
                 {
-                    StatusCode=404,
-                    Message="Product not found"
-                }) { StatusCode = 404 };
+                    StatusCode = 404,
+                    Message = "Product not found"
+                })
+                {
+                    StatusCode = 404
+                };
             }
-            // todo: transactions
 
             var imageUrl = await _storageService.SaveFileAsync(nameof(Product), product.Name, model.Image);
             if (string.IsNullOrEmpty(imageUrl))
             {
                 return new ObjectResult(new
                 {
-                    StatusCode=503,
-                    Message="Product image not added"
-                }) { StatusCode = 503 };
+                    StatusCode = 503,
+                    Message = "Product image not added"
+                })
+                {
+                    StatusCode = 503
+                };
             }
+
             var productImage = new Data.Entity.ProductImage
             {
                 Url = imageUrl,
                 ProductId = product.Id,
                 Order = 0
             };
+
             await _dataContext.ProductImages.AddAsync(productImage);
             await _dataContext.SaveChangesAsync();
+
             return new ObjectResult(new
             {
                 StatusCode = 201,
                 Message = "Created",
                 Data = _mapper.Map<ProductImageDto>(productImage)
-            }){StatusCode = 201};
+            })
+            {
+                StatusCode = 201
+            };
         }
 
         [HttpPost]
         public async Task<IActionResult> GetNewProduct([FromBody] CreateProductModel model)
         {
-           var validationResult = await _validator.GetErrorsAsync(model);
+            var validationResult = await _validator.GetErrorsAsync(model);
             if (validationResult != null)
             {
                 return new ObjectResult(validationResult) { StatusCode = 400 };
@@ -148,29 +166,37 @@ namespace p48_lessons_asp.Controllers
                 Price = model.Price,
                 Description = model.Description
             };
-            try{
-            await _dataContext.Products.AddAsync(product);
-            await _dataContext.SaveChangesAsync();
-            return new ObjectResult(new
+
+            try
             {
-                StatusCode = 201,
-                Message = "Created",
-                Data = _mapper.Map<ProductDto>(product)
-            }){StatusCode = 201};
+                await _dataContext.Products.AddAsync(product);
+                await _dataContext.SaveChangesAsync();
+
+                return new ObjectResult(new
+                {
+                    StatusCode = 201,
+                    Message = "Created",
+                    Data = _mapper.Map<ProductDto>(product)
+                })
+                {
+                    StatusCode = 201
+                };
             }
-            catch(OperationCanceledException ex)
+            catch (OperationCanceledException ex)
             {
-                System.Console.WriteLine($"Created product error: {ex.Message}");
+                Console.WriteLine($"Created product error: {ex.Message}");
                 return new ObjectResult(new
                 {
                     StatusCode = 503,
-                    Message = "Service is unavaliable",
+                    Message = "Service is unavailable",
                     Data = (object)null!
                 })
-                { StatusCode = 503 };
+                {
+                    StatusCode = 503
+                };
             }
         }
-        
+
         [HttpPost]
         [Route("create")]
         public async Task<IActionResult> CreateProduct([FromBody] CreateProductRequest? model)
@@ -232,11 +258,9 @@ namespace p48_lessons_asp.Controllers
             }
             catch (OperationCanceledException ex)
             {
-                // TODO: Logger
                 Console.ForegroundColor = ConsoleColor.DarkRed;
-                System.Console.WriteLine($"[CRITICAL] Cannot create new product with reason: {ex.Message} | ${DateTime.Now} | ProductsController/CreateProduct");
+                Console.WriteLine($"[CRITICAL] Cannot create new product with reason: {ex.Message} | {DateTime.Now} | ProductsController/CreateProduct");
                 Console.ResetColor();
-                
 
                 return new ObjectResult(
                    new ResponseModel<object>

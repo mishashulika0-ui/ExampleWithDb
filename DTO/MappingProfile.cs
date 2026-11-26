@@ -9,11 +9,12 @@ public class MappingProfile : Profile
     public MappingProfile()
     {
         CreateMap<Data.Entity.Category, CategoryDto>()
-        .ForMember(dest => dest.ProductCount,
-        opt =>
-            opt.MapFrom(src => src.Products != null ? src.Products.Count() : 0));
+            .ForMember(dest => dest.ProductCount,
+                opt => opt.MapFrom(src => src.Products != null ? src.Products.Count() : 0));
 
-        CreateMap<Data.Entity.Product, ProductDto>();
+        CreateMap<Data.Entity.Product, ProductDto>()
+            .ForMember(dest => dest.Images, opt => opt.MapFrom(src => src.ProductImages.Take(1)));
+
         CreateMap<Data.Entity.ProductImage, ProductImageDto>();
     }
 }
