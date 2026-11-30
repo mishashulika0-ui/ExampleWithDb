@@ -27,7 +27,7 @@ namespace p48_lessons_asp.Controllers
         private readonly ISlugService _slugService;
         private readonly IStorageService _storageService;
         private readonly IMapper _mapper;
-        private readonly ILogger<ProductsController> _logger; 
+        private readonly ILogger<ProductsController> _logger; // Додано логер
 
         public ProductsController(
             DataContext dataContext,
@@ -36,7 +36,7 @@ namespace p48_lessons_asp.Controllers
             IMapper mapper,
             IValidator<CreateProductImageRequest> imageValidator,
             IStorageService storageService,
-            ILogger<ProductsController> logger)
+            ILogger<ProductsController> logger) // Додано логер у конструктор
         {
             _dataContext = dataContext;
             _validator = validator;
@@ -85,10 +85,7 @@ namespace p48_lessons_asp.Controllers
             }
             catch (OperationCanceledException ex)
             {
-                Console.ForegroundColor = ConsoleColor.DarkRed;
-                Console.WriteLine($"[CRITICAL] Cannot get products with reason: {ex.Message} | {DateTime.Now} | ProductsController/GetProducts");
-                Console.ResetColor();
-
+                _logger.LogError(ex, "Database error while getting products");
                 return new ObjectResult(
                     new ResponseModel<object>
                     {
@@ -108,7 +105,7 @@ namespace p48_lessons_asp.Controllers
             var validationResult = _imageValidator.GetErrors(model);
             if (validationResult != null)
             {
-                _logger.LogWarning("Validation failed for product image, ProductId: {ProductId}", model.ProductId);
+                _logger.LogWarning("Validation failed for creating product image. ProductId: {ProductId}", model.ProductId);
                 return new ObjectResult(validationResult) { StatusCode = 400 };
             }
 
@@ -129,7 +126,7 @@ namespace p48_lessons_asp.Controllers
             var imageUrl = await _storageService.SaveFileAsync(nameof(Product), product.Name, model.Image);
             if (string.IsNullOrEmpty(imageUrl))
             {
-                _logger.LogError("Eror saving image for product {ProductId}", product.Id);
+                _logger.LogError("Failed to save image file for product {ProductId}", product.Id);
                 return new ObjectResult(new
                 {
                     StatusCode = 503,
@@ -152,7 +149,7 @@ namespace p48_lessons_asp.Controllers
                 await _dataContext.ProductImages.AddAsync(productImage);
                 await _dataContext.SaveChangesAsync();
 
-                _logger.LogInformation("Product image created successfully, ImageId: {ImageId}, ProductId: {ProductId}", productImage.Id, product.Id);
+                _logger.LogInformation("Product image created successfully. ImageId: {ImageId}, ProductId: {ProductId}", productImage.Id, product.Id);
 
                 return new ObjectResult(new
                 {
@@ -166,7 +163,7 @@ namespace p48_lessons_asp.Controllers
             }
             catch (OperationCanceledException ex)
             {
-                _logger.LogError(ex, "DB error while saving product image for product {ProductId}", product.Id);
+                _logger.LogError(ex, "Database error while saving product image for product {ProductId}", product.Id);
                 return new ObjectResult(new
                 {
                     StatusCode = 503,
@@ -225,6 +222,35 @@ namespace p48_lessons_asp.Controllers
                     StatusCode = 503
                 };
             }
+        }
+
+        [HttpDelete("{id}/hard")]
+        public async Task<IActionResult> HardDeleteProduct(Guid id)
+        {
+            var product = await _dataContext.Products
+                .Include(p => p.ProductImages)
+                .FirstOrDefaultAsync(p => p.Id == id);
+
+            if (product == null)
+            {
+                return new ObjectResult(new { StatusCode = 404, Message = "Product not found" })
+                { StatusCode = 404 };
+            }
+
+            if (product.ProductImages != null)
+            {
+                foreach (var image in product.ProductImages)
+                {
+                    await _storageService.DeleteFileAsync(image.Url);
+                }
+            }
+
+            // Видаляємо з БД
+            _dataContext.Products.Remove(product);
+            await _dataContext.SaveChangesAsync();
+
+            return new ObjectResult(new { StatusCode = 200, Message = "Product deleted permanently" })
+            { StatusCode = 200 };
         }
 
         [HttpPost]

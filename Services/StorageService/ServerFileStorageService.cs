@@ -7,6 +7,7 @@ public class ServerFileStorageService : IStorageService
     private readonly IWebHostEnvironment _env;
     private readonly ILogger<ServerFileStorageService> _logger;
     private readonly ISlugService _slugService;
+
     public ServerFileStorageService(IWebHostEnvironment env, ILogger<ServerFileStorageService> logger, ISlugService slugService)
     {
         _env = env;
@@ -16,7 +17,22 @@ public class ServerFileStorageService : IStorageService
 
     public async Task<bool> DeleteFileAsync(string url)
     {
-        throw new NotImplementedException();
+        try
+        {
+            if (string.IsNullOrEmpty(url)) return false;
+
+            var filePath = Path.Combine(_env.WebRootPath, url.TrimStart('/'));
+
+            if (!File.Exists(filePath)) return false;
+
+            File.Delete(filePath);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error while trying to delete file: {Url}", url);
+            return false;
+        }
     }
 
     public async Task<string> SaveFileAsync(string entityType, string entityName, IFormFile file, string fileName = null)
@@ -27,8 +43,8 @@ public class ServerFileStorageService : IStorageService
             {
                 throw new ArgumentException("File is not send or empty");
             }
-            var slugEntityType = _slugService.GetSlug(entityType); // Product, Category, User
-            var slugEntityName = _slugService.GetSlug(entityName); // productName, categoryname
+            var slugEntityType = _slugService.GetSlug(entityType);
+            var slugEntityName = _slugService.GetSlug(entityName);
 
             var uploadFolderPath = Path.Combine(_env.WebRootPath, "images", slugEntityType, slugEntityName);
 
