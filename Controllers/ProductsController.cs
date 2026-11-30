@@ -27,8 +27,16 @@ namespace p48_lessons_asp.Controllers
         private readonly ISlugService _slugService;
         private readonly IStorageService _storageService;
         private readonly IMapper _mapper;
+        private readonly ILogger<ProductsController> _logger; 
 
-        public ProductsController(DataContext dataContext, IValidator<CreateProductModel> validator, ISlugService slugService, IMapper mapper, IValidator<CreateProductImageRequest> imageValidator, IStorageService storageService)
+        public ProductsController(
+            DataContext dataContext,
+            IValidator<CreateProductModel> validator,
+            ISlugService slugService,
+            IMapper mapper,
+            IValidator<CreateProductImageRequest> imageValidator,
+            IStorageService storageService,
+            ILogger<ProductsController> logger)
         {
             _dataContext = dataContext;
             _validator = validator;
@@ -36,6 +44,7 @@ namespace p48_lessons_asp.Controllers
             _mapper = mapper;
             _imageValidator = imageValidator;
             _storageService = storageService;
+            _logger = logger;
         }
 
         [HttpGet]
@@ -99,12 +108,14 @@ namespace p48_lessons_asp.Controllers
             var validationResult = _imageValidator.GetErrors(model);
             if (validationResult != null)
             {
+                _logger.LogWarning("Validation failed for product image, ProductId: {ProductId}", model.ProductId);
                 return new ObjectResult(validationResult) { StatusCode = 400 };
             }
 
             var product = await _dataContext.Products.FirstOrDefaultAsync(p => p.Id == model.ProductId);
             if (product == null)
             {
+                _logger.LogWarning("Product with ID {ProductId} not found while adding image", model.ProductId);
                 return new ObjectResult(new
                 {
                     StatusCode = 404,
@@ -118,6 +129,7 @@ namespace p48_lessons_asp.Controllers
             var imageUrl = await _storageService.SaveFileAsync(nameof(Product), product.Name, model.Image);
             if (string.IsNullOrEmpty(imageUrl))
             {
+                _logger.LogError("Eror saving image for product {ProductId}", product.Id);
                 return new ObjectResult(new
                 {
                     StatusCode = 503,
@@ -135,18 +147,36 @@ namespace p48_lessons_asp.Controllers
                 Order = 0
             };
 
-            await _dataContext.ProductImages.AddAsync(productImage);
-            await _dataContext.SaveChangesAsync();
+            try
+            {
+                await _dataContext.ProductImages.AddAsync(productImage);
+                await _dataContext.SaveChangesAsync();
 
-            return new ObjectResult(new
+                _logger.LogInformation("Product image created successfully, ImageId: {ImageId}, ProductId: {ProductId}", productImage.Id, product.Id);
+
+                return new ObjectResult(new
+                {
+                    StatusCode = 201,
+                    Message = "Created",
+                    Data = _mapper.Map<ProductImageDto>(productImage)
+                })
+                {
+                    StatusCode = 201
+                };
+            }
+            catch (OperationCanceledException ex)
             {
-                StatusCode = 201,
-                Message = "Created",
-                Data = _mapper.Map<ProductImageDto>(productImage)
-            })
-            {
-                StatusCode = 201
-            };
+                _logger.LogError(ex, "DB error while saving product image for product {ProductId}", product.Id);
+                return new ObjectResult(new
+                {
+                    StatusCode = 503,
+                    Message = "Service unavailable",
+                    Data = (object)null!
+                })
+                {
+                    StatusCode = 503
+                };
+            }
         }
 
         [HttpPost]
